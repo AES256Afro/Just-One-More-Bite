@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F7F7F0">
+<meta name="description" content="A zombie survival game on the real streets around a place you choose.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="More Bite">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="./icon-180.png">
+<link rel="manifest" href="./app.webmanifest">
+<title>Just One More Bite</title>
+</head>
+<body>
+<canvas id="map" aria-label="Map of the town. Every building can also be reached from the list in the side panel."></canvas>
+<div id="hud" hidden>
+  <div id="bar"></div>
+  <section id="panel" aria-label="Orders"></section>
+  <div id="notes" aria-live="polite"></div>
+  <div id="speed" role="group" aria-label="Game speed"></div>
+</div>
+<div id="room" hidden><canvas id="plan" aria-label="Floor plan"></canvas><section id="turns" aria-label="Turn"></section></div>
+<main id="start" hidden></main>
+<div id="credit">Map data &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors</div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
