@@ -66,22 +66,34 @@ Still to do:
 - [x] Bug: survivors can be farmed. Leave one item in an empty house, go back, and each visit rolls for a new person: 77 people in 800 visits. One roll per building (`maybeJoin` in `src/sim/world.ts`).
 - [x] Bug: a second team sent to search room by room while another is inside switches to searching alone, without a word (`arrive` in `src/sim/world.ts`). It should wait at the door and say so.
 - [x] Bug: "Go to the nearest shelf" stays active when no shelf in sight is left. It should walk to the nearest unopened door.
-- [ ] `scripts/balance.ts` prints the day-by-day table and the day and night comparison used above, so later milestones can be measured the same way.
-- [ ] Build the Docker image for the first time and serve the game over https.
+- [x] `npm run balance` prints how games end, a day-by-day table and the day and night comparison, so later milestones can be measured the same way. All three take about 25 seconds.
+- [x] The Docker image builds and runs: 240 MB, about 45 MB of memory, not as root, also with a read-only file system. Tried on ARM and on Intel/AMD.
+- [ ] Serve the game over https.
 
 Done when: a 0.1.0 save opens in 0.2.0, each bug above has a test or a measured check, and the game has been played on a real iPhone and iPad over https with "Use my location".
 
-How it measures against 0.1.0, 14 days, 12 to 20 games per town. In 84 days of careful play in Evans City, 22% of trips had a line and 7% a question, about one question a day.
+How it measures against 0.1.0, 14 days, 20 games per town for 0.1.0 and 30 for now. In 84 days of careful play in Evans City, 22% of trips had a line and 7% a question, about one question a day.
 
 | | 0.1.0 | Now |
 |---|---|---|
-| People lost, careless play (Evans City, Astoria, Marfa) | 9.7, 5.2, 4.3 | 5.7, 2.3, 3.3 |
+| People lost, careless play (Evans City, Astoria, Marfa) | 9.7, 5.2, 4.3 | 6.8, 3.2, 3.1 |
 | People lost, careful play | 0 to 0.1 | 0 to 0.1 |
 | Things brought home from a house, by hand and sent (Astoria, two people) | not measured | 5.7 and 3.9 of 5.8 |
 | The same for a shop | not measured | 11.3 and 9.0 of 12.5 |
 | The same for a grocery store, where two bags are full either way | not measured | 12.3 and 12.2 of 23.1 |
 
 Open from this: in Marfa food runs out a little sooner than before (by day 45, careful bot), because people alone leave some behind. The bot never goes in by hand. The garden in milestone 3 is the lasting answer.
+
+What the tables of `npm run balance` say (2026-12-23):
+
+| Finding | Number |
+|---|---|
+| Things to do still run out | The careful bot sends its last trip between day 14 and day 21 in Evans City, and between day 21 and day 30 in Astoria and Marfa |
+| Then food only goes down | From day 30 to day 60: 145 to 25 (Evans City), 475 to 295 (Astoria), 204 to 36 (Marfa) |
+| Boards are still in surplus | Day 30: 299, 643, 598 |
+| Sneaking and running are a real choice | Running loses 7 to 14 health per trip against 12 to 24 for sneaking, but the dead follow the team home on 33 to 66% of trips against 0 to 1% |
+| Walking is the weak choice | 15 to 44 health per trip, more than sneaking in every town, and followed home on 12 to 46% of trips |
+| Night is still a little safer | A sneaking team is spotted on 78 to 86% of night trips and 88 to 91% of day trips. Health lost is the same or slightly lower. |
 
 ## Milestone 2: 0.3.0, the first hour
 
@@ -95,6 +107,7 @@ Open from this: in Marfa food runs out a little sooner than before (by day 45, c
 - [ ] Sound effects made in code with Web Audio (no files to load): steps, boards, doors, the dead with left and right position. A mute button that is remembered.
 - [ ] A ring on the map for each sound, as wide as it carried. Loud orders show the ring before they are given.
 - [ ] Night: people outside see about 40 m where they see 85 m by day, and need a light indoors that the dead can see. Being noticed less stays as it is, so night is a choice with two sides.
+- [ ] Walking gets a use of its own, or goes. Today it loses more health than sneaking and still brings the dead home.
 - [ ] One-line hints the first time something comes up (noise, the meal at 18:00, a bite, the dead at the wall). No separate tutorial. Three suggested homes on the first screen: a strong one, a central one, a quiet one.
 
 Done when: a house takes 12 orders or fewer (now 23) and a shop 20 or fewer (now 37), every layout passes the existing 400-seed walk test, and the balance table shows neither day nor night ahead on every measure.

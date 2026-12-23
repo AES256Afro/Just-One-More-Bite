@@ -49,8 +49,10 @@ For development, run `npm run server` in one terminal and `npm run dev` in anoth
 
 ```bash
 docker build -t just-one-more-bite .
-docker run -p 8410:8410 -v jomb-data:/data just-one-more-bite
+docker run -d --name just-one-more-bite --restart unless-stopped -p 8410:8410 -v jomb-data:/data just-one-more-bite
 ```
+
+Then open `http://localhost:8410`. The volume holds fetched map data only. Games are stored in the browser, so a new container does not touch them. The port is open to your whole network, which a phone needs; `-p 127.0.0.1:8410:8410` keeps it to this computer.
 
 ### Location on phones
 
@@ -89,7 +91,7 @@ The public map services allow about one request per second and often fail for a 
 - `src/render/`: Canvas 2D drawing of the map and floor plans.
 - `src/ui/`: start screen with the list of games, save slots, DOM helpers. `src/main.ts` joins the parts.
 - `server/main.ts`: serves the built game and proxies map data and place search with a disk cache. No dependencies.
-- `tests/`: `npm test`. `npm run balance` prints how careful and careless play turn out over many games.
+- `tests/`: `npm test`. `npm run balance` plays many simulated games and prints three tables: how careful and careless play end, what a careful player has and does day by day, and the same trips by day and by night. `node scripts/balance.ts days 30 8` prints only one of them (`outcome`, `days` or `night`).
 - `scripts/build-towns.ts`: refetches the built-in towns in `public/towns/`.
 
 No runtime dependencies. Build tools: TypeScript and Vite. Font: Overpass (SIL Open Font License).

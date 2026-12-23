@@ -1,5 +1,9 @@
 node_modules
 dist
 data
+docs
+*.md
+.env
+.env.*
 .git
 .claude

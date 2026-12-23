@@ -128,3 +128,5 @@ createServer(async (req, res) => {
     send(res, e instanceof URIError ? 400 : 500, 'application/json', '{"error":"Something went wrong on the server."}');
   }
 }).listen(PORT, HOST, () => console.log(`Just One More Bite on http://${HOST}:${PORT}`));
+// As the first process in a container Node ignores these unless told otherwise, and `docker stop` would wait for its timeout and kill it.
+for (const sign of ['SIGTERM', 'SIGINT'] as const) process.once(sign, () => process.exit(0));
