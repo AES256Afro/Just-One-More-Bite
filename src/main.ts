@@ -8,15 +8,19 @@ import { Inside, NOISE_MAX, steps } from './sim/interior.ts';
 import type { MapData } from './sim/mapdata.ts';
 import { count, describe, effect, FINDS, GEAR, isGear, ITEMS, MATERIALS, nameOf, pour, RECIPES, SLOTS, stock, units, worn, type GearId, type Slot, type Stock } from './sim/items.ts';
 import { keepName, MOMENTS } from './sim/moments.ts';
-import { buildTown, KINDS, type Kind, type Town } from './sim/town.ts';
-import { boardsFor, clock, day, DUSK, Game, isNight, PACE, upgrade, type Job, type Pace, type Person, type Trip } from './sim/world.ts';
+import { KINDS, type Kind, type Town } from './sim/town.ts';
+import { restore } from './sim/save.ts';
+import { boardsFor, clock, day, DUSK, Game, isNight, PACE, type Job, type Pace, type Person, type Trip } from './sim/world.ts';
 import { $, btn, esc, onAct, setHtml } from './ui/dom.ts';
+import { homeScreen } from './ui/device.ts';
 import { Start } from './ui/start.ts';
-import { readSave, writeSave } from './ui/store.ts';
+import { hintOff, key, lastSlot, nextSlot, readSave, writeSave, type SaveSlot } from './ui/store.ts';
 
 const canvas = $<HTMLCanvasElement>('map'), view = new MapView(canvas), plan = new PlanView($<HTMLCanvasElement>('plan'));
 const SPEEDS = [0, 1, 3, 8];
 let game: Game | null = null, map: MapData | null = null;
+/** Where the running game is stored. */
+let place: SaveSlot | null = null;
 /** A town that is shown before a home has been picked in it. */
 let choosing: Town | null = null, preview = false;
 let pick: number | null = null, speed = 0, lastSpeed = 3, dirty = true, saveFailed = false;
@@ -33,35 +37,43 @@ const redraw = (): void => { dirty = true; };
 const start = new Start({
   preview: (t) => { choosing = t; preview = !!t; pick = null; view.show(t); layout(); view.fit(330); redraw(); },
   begin: (m, t) => { map = m; choosing = t; preview = false; game = null; pick = null; $('hud').hidden = false; view.show(t); layout(); view.focus([0, 0], narrow() ? 1.7 : 2.4); draw(); },
-  back: null,
+  play: (n) => { const no = resume(n); draw(); return no; },
 });
 
-function save(): void { if (game && map) saveFailed = !writeSave({ map, world: game.w }); }
+function save(): void { if (game && map && place) saveFailed = !writeSave(place, { map, world: game.w }); }
 
-function resume(): boolean {
-  const s = readSave();
-  if (!s) return false;
-  try { map = s.map; const t = buildTown(s.map); game = new Game(t, upgrade(t, s.world)); view.show(t); } catch { game = null; return false; }
+/** Opens a stored game, or says why it cannot. The stored copy stays as it is until the first change. */
+function resume(n: SaveSlot): string | null {
+  const s = readSave(n);
+  try {
+    if (!s) throw new Error('This game is damaged and cannot be opened.');
+    const r = restore(s);
+    map = r.map; game = new Game(r.town, r.world); place = n; saveFailed = false; view.show(r.town);
+  } catch (e) { return (e as Error).message; }
   choosing = null; preview = false; pick = null; tab = 'home'; asked = ''; resumeAt = 0; start.close();
   $('hud').hidden = false;
   layout();
   view.focus(game.town.buildings[game.w.home].c, narrow() ? 2.2 : 3);
   setSpeed(0);
   if (game.w.inside) who = game.w.inside.room.folk[0]?.id ?? -1;
-  return true;
+  return null;
 }
 
-function newGame(): void {
-  setSpeed(0); save();
-  $('hud').hidden = true;
-  view.show(null); choosing = null;
-  const had = game; game = null;
-  start.open(had ? () => { resume(); draw(); } : null);
+/** Back to the list of games. */
+function leave(error = '', store = true): void {
+  setSpeed(0);
+  if (store) save();
+  $('hud').hidden = true; $('room').hidden = true;
+  view.show(null); choosing = null; game = null; place = null;
+  start.open(error);
   redraw();
 }
 
 function settle(id: number): void {
+  const to = nextSlot();
   if (!choosing) return;
+  if (!to) return leave('All three places for games are taken. Delete one first.');
+  place = to.slot;
   game = Game.start(choosing, id, Math.floor(Math.random() * 2 ** 31));
   choosing = null; pick = null; why = ''; tab = 'home'; asked = ''; resumeAt = 0;
   layout(); view.focus(game.town.buildings[id].c, narrow() ? 2.2 : 3);
@@ -96,7 +108,7 @@ function bar(): string {
   const cell = (l: string, v: string | number, low = false): string => `<div${low ? ' class="low"' : ''}>${l}<b>${v}</b></div>`;
   return cell('Day', day(w.t)) + cell(narrow() ? (isNight(w.t) ? 'Night' : 'Day time') : isNight(w.t) ? `Light in ${Math.ceil(left / 60)} h` : `Dark in ${Math.ceil(left / 60)} h`, clock(w.t))
     + cell('Food', w.stock.food, w.stock.food < eat * 2) + cell(narrow() ? 'Meds' : 'Medicine', w.stock.medicine, w.stock.medicine === 0) + cell('Boards', w.stock.boards)
-    + btn('gear', 'Gear', { on: tab !== 'home' && pick === null }) + btn('menu', 'New', { label: 'New game' });
+    + btn('gear', 'Gear', { on: tab !== 'home' && pick === null }) + btn('menu', 'Games', { label: 'Your games, and start a new one' });
 }
 
 const personRow = (p: Person): string => {
@@ -120,7 +132,7 @@ ${out}
 <div><h3>People, ${w.people.length} of ${g.beds()} beds</h3>${w.people.map(personRow).join('')}</div>
 ${keeps.length ? `<p>Around the place: ${esc(keeps.join(', '))}.</p>` : ''}
 <p class="why">Everyone eats once a day at 18:00. Your buildings give ${bag(d)} each morning.</p>
-${btn('list', list ? 'Hide places' : 'Places nearby', { on: list })}${list ? places(g.town, g) : ''}${saveFailed ? '<p class="bad">This browser will not store your game. It will be lost when you close the page.</p>' : ''}`;
+${btn('list', list ? 'Hide places' : 'Places nearby', { on: list })}${list ? places(g.town, g) : ''}${homeScreen() === 'missing' && !hintOff() ? `<p class="why">This browser can delete your game after a week away. ${btn('menu', 'How to keep it', { cls: 'link' })}</p>` : ''}${saveFailed ? '<p class="bad">This browser will not store your game. It will be lost when you close the page.</p>' : ''}`;
 }
 
 function askPanel(g: Game): string {
@@ -251,7 +263,7 @@ function layout(): void {
 function act(a: string, b: string): void {
   const g = game;
   why = '';
-  if (a === 'menu') return newGame();
+  if (a === 'menu') return leave();
   if (a === 'close') return select(null);
   if (a === 'fold') { open = !open; return draw(); }
   if (a === 'list') { list = !list; return draw(); }
@@ -365,6 +377,11 @@ document.addEventListener('keydown', (e) => {
 window.addEventListener('resize', () => { draw(); redraw(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) { setSpeed(0); save(); draw(); } });
 window.addEventListener('pagehide', save);
+// The same game open in two windows: the one played last keeps it, so neither overwrites the other.
+window.addEventListener('storage', (e) => {
+  if (game && place && e.key === key(place)) leave(e.newValue === null ? 'This game was deleted in another window.' : 'This game was just played in another window. Open it here to go on from there.', false);
+  else start.refresh();
+});
 
 // ---- clock
 let then = performance.now(), panelAt = 0, savedAt = 0;
@@ -395,7 +412,10 @@ function frame(now: number): void {
   }
   requestAnimationFrame(frame);
 }
-if (!resume()) start.open(null);
+// Asks not to clear the games when storage runs low. Firefox would show a question for this, so only the Home Screen copy does it.
+if (homeScreen() === 'on') void navigator.storage?.persist?.();
+const last = lastSlot(), trouble = last ? resume(last) : null;
+if (!game) start.open(trouble ?? '');
 void document.fonts.ready.then(redraw);
 draw();
 requestAnimationFrame(frame);

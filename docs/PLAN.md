@@ -56,11 +56,11 @@ Built on 2026-12-23, not released:
 - [x] Save format has a version number and an upgrade step (`upgrade` in `src/sim/world.ts`). A test opens a real 0.1.0 save.
 - [x] The five bugs below.
 - [x] In a search by hand, teammates can squeeze past each other. Two people meeting in a doorway used to block each other.
+- [x] Three save slots, "Save to a file" and "Open a saved file" (`src/ui/store.ts`, `src/sim/save.ts`). A new game takes an empty slot, then the oldest game in which everyone is gone, and never one that is still going or cannot be read. The same game open in two windows belongs to the one that saved last.
+- [x] A hint on iPhone and iPad about the Home Screen, with a link to Apple's steps. Safari deletes stored data after [seven days of use without a visit](https://webkit.org/blog/10218/full-third-party-cookie-blocking-and-more/). The Home Screen copy has its own storage and starts empty, so the hint comes before the first game and says how to take a game along by file.
 
 Still to do:
 
-- [ ] Three save slots, plus "Save to a file" and "Open a file". Today there is one slot, and choosing a home in a new game overwrites it.
-- [ ] A line on iPhone and iPad about adding the game to the Home Screen, with a link to Apple's steps. Safari deletes stored data after [seven days of use without a visit](https://webkit.org/tracking-prevention/); Home Screen apps are exempt.
 - [x] Bug: the health bar in a room search is empty on phones. It shrinks to 2 px with a 0 px fill (`.meter` in `src/style.css`).
 - [x] Bug: "End turn" and "Leave" end at 819 px on an 812 px screen. Keep that row in view.
 - [x] Bug: survivors can be farmed. Leave one item in an empty house, go back, and each visit rolls for a new person: 77 people in 800 visits. One roll per building (`maybeJoin` in `src/sim/world.ts`).

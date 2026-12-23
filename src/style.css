@@ -2,6 +2,8 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ground); color: var(--ink); font: 15px/1.4 Overpass, sans-serif; overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
+body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+input { -webkit-user-select: text; user-select: text; }
 h1, h2, h3, p { margin: 0; }
 h1 { font-weight: 900; line-height: 1.05; }
 h2 { font-size: 22px; line-height: 1.15; }
@@ -54,6 +56,7 @@ button.say small { display: block; font-weight: 400; }
 #speed { position: fixed; right: calc(12px + env(safe-area-inset-right)); bottom: calc(36px + env(safe-area-inset-bottom)); display: flex; gap: 4px; }
 #credit { position: fixed; right: calc(8px + env(safe-area-inset-right)); bottom: calc(6px + env(safe-area-inset-bottom)); font-size: 12px; padding: 1px 6px; background: var(--paper); }
 #start { position: fixed; inset: 0 auto 0 0; width: min(500px, 100%); overflow-y: auto; background: var(--paper); border-right: 2px solid var(--ink); padding: calc(28px + env(safe-area-inset-top)) 32px 40px; display: flex; flex-direction: column; gap: 14px; }
+#start > * { flex: none; }
 #start h1 { font-size: 44px; }
 #start .choice { display: block; width: 100%; text-align: left; font-weight: 400; padding: 12px 14px; }
 #start .choice b { display: block; font-size: 17px; }
@@ -61,6 +64,11 @@ button.say small { display: block; font-weight: 400; }
 #start input[type="text"] { flex: 1; min-width: 0; min-height: 44px; font-size: 16px; border: 2px solid var(--ink); border-radius: 0; background: #fff; padding: 8px 12px; }
 #start label.check { display: flex; gap: 10px; align-items: center; min-height: 44px; }
 #start label.check input { width: 22px; height: 22px; accent-color: var(--blue); }
+#start h2 { margin-top: 6px; }
+#start .game { display: flex; flex-direction: column; gap: 4px; }
+#start ol { margin: 0; padding-left: 20px; }
+.links { display: flex; flex-wrap: wrap; gap: 4px 20px; align-items: center; }
+.links button.link, .links a { min-height: 44px; display: inline-flex; align-items: center; font-weight: 700; }
 #start .box { border: 1px solid var(--ink); padding: 12px; display: flex; flex-direction: column; gap: 8px; }
 #room { position: fixed; inset: 0; background: #2a312d; display: flex; }
 #plan { flex: 1; min-width: 0; height: 100%; }
@@ -80,6 +88,7 @@ button.say small { display: block; font-weight: 400; }
   #credit { right: auto; left: 0; bottom: var(--sheet, 0); font-size: 11px; }
   #start { padding: calc(20px + env(safe-area-inset-top)) 18px 40px; border: 0; }
   #start h1 { font-size: 36px; }
+  #start:not([hidden], .picked) ~ #credit { display: none; }
   #start.picked { inset: 45% 0 0; border-top: 2px solid var(--ink); padding-top: 16px; }
   #room { flex-direction: column; }
   #plan { height: auto; min-height: 0; width: 100%; }

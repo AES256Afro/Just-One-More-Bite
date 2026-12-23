@@ -21,6 +21,7 @@ Status: 0.1.0, first playable version. Single player.
 - About three trips in ten have a small moment in them, and so do some evenings. Most are one line in the log. A few ask something, at most once in ten game hours, and most of those are only a matter of taste.
 - Secure a searched building with boards. Each one you hold gives something every morning and adds beds.
 - Everyone eats once a day at 18:00. A bite kills in 24 hours unless treated with medicine.
+- The game saves itself. Up to three games can be kept side by side under "Games", and opening the page goes on with the last one.
 
 ### Rules the simulation follows
 
@@ -55,6 +56,12 @@ docker run -p 8410:8410 -v jomb-data:/data just-one-more-bite
 
 Browsers share a location only with pages served over `https` (or `localhost`). To use "Use my location" from a phone, serve the game over https, for example with [Tailscale Serve](https://tailscale.com/kb/1312/serve) or a [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/). Typing a place works over plain http.
 
+### Keeping your games
+
+Games are stored in the browser. Safari on iPhone and iPad [deletes a site's stored data](https://webkit.org/blog/10218/full-third-party-cookie-blocking-and-more/) after seven days of use without a visit, so put the game on the Home Screen there ([Apple's steps](https://support.apple.com/guide/iphone/open-as-web-app-iphea86e5236/ios)). The Home Screen copy has its own storage and starts out empty.
+
+To move a game to that copy, or to another device or browser: "Games", then "Save to a file", and "Open a saved file" in the other place. The file holds the town and the whole game (60 to 160 KB of JSON for the built-in towns). It is checked before it is opened, and a damaged or altered one is refused.
+
 ## Settings
 
 Environment variables for the server, all optional:
@@ -74,13 +81,13 @@ The public map services allow about one request per second and often fail for a 
 
 - No accounts, no analytics, no tracking.
 - A shared location is rounded to a 0.005 degree grid (about 500 m) in the browser before anything is sent. The server only ever sees the rounded point, and does not log request URLs.
-- The game and the saved place are stored in the browser (`localStorage`), not on the server.
+- Games and the saved place are stored in the browser (`localStorage`), not on the server. A saved file contains the map around the place you play in, so it shows where that is.
 
 ## Layout
 
-- `src/sim/`: the simulation. No DOM, runs under plain `node`. `town.ts` turns map data into a playable town, `world.ts` is the game, `interior.ts` is the room-by-room search, `items.ts` holds every item, recipe and where it is found, `moments.ts` holds the small moments.
+- `src/sim/`: the simulation. No DOM, runs under plain `node`. `town.ts` turns map data into a playable town, `world.ts` is the game, `interior.ts` is the room-by-room search, `items.ts` holds every item, recipe and where it is found, `moments.ts` holds the small moments, `save.ts` checks and opens saved games.
 - `src/render/`: Canvas 2D drawing of the map and floor plans.
-- `src/ui/`: start screen, saving, DOM helpers. `src/main.ts` joins the parts.
+- `src/ui/`: start screen with the list of games, save slots, DOM helpers. `src/main.ts` joins the parts.
 - `server/main.ts`: serves the built game and proxies map data and place search with a disk cache. No dependencies.
 - `tests/`: `npm test`. `npm run balance` prints how careful and careless play turn out over many games.
 - `scripts/build-towns.ts`: refetches the built-in towns in `public/towns/`.
