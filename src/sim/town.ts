@@ -1,11 +1,6 @@
 import { area, centroid, dist, inside, int, pick, rnd, toLine, type Pt, type Rng } from './geo.ts';
+import { stock, type Stock } from './items.ts';
 import type { MapData } from './mapdata.ts';
-
-export interface Stock { food: number; medicine: number; boards: number; weapons: number }
-export const ITEMS = ['food', 'medicine', 'boards', 'weapons'] as const;
-export type Item = (typeof ITEMS)[number];
-export const stock = (food = 0, medicine = 0, boards = 0, weapons = 0): Stock => ({ food, medicine, boards, weapons });
-export const units = (s: Stock): number => s.food + s.medicine + s.boards + s.weapons;
 
 interface KindInfo { crowd: number; label: string; loot: [Stock, Stock]; dead: [number, number]; gives: Partial<Stock>; beds: number }
 /** How many of the dead are out on the street because of each building. Homes add a few, busy places more. */
@@ -20,11 +15,11 @@ export const KINDS = {
   pharmacy: K('Pharmacy', stock(1, 3, 0), stock(4, 5, 2), [1, 4], { medicine: 1 }),
   clinic: K('Clinic', stock(1, 4, 1), stock(3, 8, 3), [3, 7], { medicine: 1 }, 2),
   hardware: K('Hardware store', stock(0, 0, 12), stock(2, 1, 20), [1, 4], { boards: 3 }),
-  shop: K('Shop', stock(1, 0, 2), stock(6, 1, 6), [0, 4], { boards: 1 }),
-  office: K('Office', stock(1, 0, 3), stock(4, 1, 7), [0, 4], { boards: 1 }, 2),
+  shop: K('Shop', stock(1, 0, 2), stock(6, 1, 6), [0, 4], { cloth: 1 }),
+  office: K('Office', stock(1, 0, 3), stock(4, 1, 7), [0, 4], { paper: 1 }, 2),
   church: K('Church', stock(3, 0, 5), stock(8, 1, 10), [3, 10], {}, 5),
   school: K('School', stock(6, 1, 6), stock(14, 3, 12), [4, 10], {}, 6),
-  police: K('Police station', stock(1, 1, 2), stock(4, 2, 4), [3, 8], { weapons: 1 }, 2),
+  police: K('Police station', stock(1, 1, 2), stock(4, 2, 4), [3, 8], { tape: 1 }, 2),
   firehouse: K('Fire station', stock(2, 2, 4), stock(6, 3, 8), [1, 4], { boards: 1 }, 3),
   warehouse: K('Warehouse', stock(2, 0, 8), stock(10, 1, 18), [1, 6], { boards: 3 }, 2),
   fuel: K('Gas station', stock(4, 0, 1), stock(8, 1, 4), [1, 4], { food: 1 }),

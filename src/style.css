@@ -32,9 +32,20 @@ canvas { display: block; touch-action: none; }
 .facts span { font-size: 12px; display: block; }
 .stack { display: flex; flex-direction: column; gap: 8px; }
 .person { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
-.meter { height: 8px; border: 1px solid var(--ink); background: #fff; }
+.meter { flex: none; height: 8px; border: 1px solid var(--ink); background: #fff; }
 .meter i { display: block; height: 100%; background: var(--blue); }
 .meter.low i, .meter.loud i { background: var(--red); }
+.wheel { flex: none; width: 34px; height: 34px; border: 2px solid var(--ink); border-radius: 50%; background: radial-gradient(circle, var(--paper) 45%, transparent 47%), conic-gradient(var(--yellow) var(--p), #fff 0); }
+.wheel.big { width: 72px; height: 72px; }
+.trip { display: flex; gap: 12px; align-items: center; }
+.trip > span { flex: 1; }
+.make, .slot { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--line); }
+.slot { flex-direction: column; align-items: stretch; }
+button.say { text-align: left; }
+button.say small { display: block; font-weight: 400; }
+.person > small, .person > .meter { grid-column: 1 / -1; }
+.person button.link { min-height: 32px; }
+.foot { position: sticky; bottom: -16px; margin: auto -16px -16px; padding: 10px 16px 16px; background: var(--paper); border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
 .bad { color: var(--red); font-weight: 700; }
 .why { font-size: 13px; }
 #notes { position: fixed; left: calc(12px + env(safe-area-inset-left)); bottom: calc(12px + env(safe-area-inset-bottom)); width: min(420px, calc(100% - 390px)); display: flex; flex-direction: column; gap: 4px; }
@@ -72,7 +83,9 @@ canvas { display: block; touch-action: none; }
   #start.picked { inset: 45% 0 0; border-top: 2px solid var(--ink); padding-top: 16px; }
   #room { flex-direction: column; }
   #plan { height: auto; min-height: 0; width: 100%; }
+  #panel .foot { margin-left: -14px; margin-right: -14px; padding-left: 14px; padding-right: 14px; }
   #turns { width: auto; max-height: 45%; border: 0; border-top: 2px solid var(--ink); padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
+  .foot { bottom: calc(-14px - env(safe-area-inset-bottom)); margin-bottom: calc(-14px - env(safe-area-inset-bottom)); padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
 }
 @media (min-width: 761px) and (max-width: 1100px) {
   #bar div { padding: 6px 9px; }

@@ -4,23 +4,27 @@ A zombie survival game for the browser, played top-down on the real streets arou
 
 Status: 0.1.0, first playable version. Single player.
 
-![Map of Astoria, Oregon with the home building in blue and an office selected, showing what is likely inside and who can go](docs/screenshots/map.jpg)
+![Map of Evans City, Pennsylvania with an office selected, showing what is likely inside, who goes, what they take along and the button that sends them](docs/screenshots/map.jpg)
 
-| Choosing a place | Searching a building room by room | On a phone |
+| Choosing a place | Going in yourself, room by room | A small moment, on a phone |
 |---|---|---|
-| ![Start screen with a preview of Astoria and its 244 buildings](docs/screenshots/start.jpg) | ![Floor plan with two people, three shelves and one sleeping dead](docs/screenshots/room.jpg) | <img src="docs/screenshots/phone.jpg" width="220" alt="The map on a phone, with the home panel below it"> |
+| ![Start screen with a preview of Astoria and its 244 buildings](docs/screenshots/start.jpg) | ![Floor plan of an office with two people, three opened shelves and rooms nobody has seen yet](docs/screenshots/room.jpg) | <img src="docs/screenshots/phone.jpg" width="220" alt="The map on a phone with a progress wheel on a house, and a question about a note on the fridge with three answers"> |
 
 ## How it plays
 
 - Pick a place: your current location, a town or street you type, or one of the built-in towns. You can keep a place as your default for new games.
 - Pick any building as home. You start with 4 people.
-- Send people to search buildings for food, medicine, boards and weapons. Search room by room yourself (turn-based, noise matters), or let them search alone, which finds about two thirds.
+- Send people to search buildings. They walk there, search and come home by themselves, and a wheel shows how far along they are. They miss about a quarter of what is there.
+- You can also go in yourself, room by room (turn-based, noise matters). It takes longer and finds what they would miss.
+- People put on the weapons, armor and bags they find, and whoever goes out gets the best of what is at home. You can set any slot by hand: weapon, arms, body, head, bag and one extra.
+- Six things can be made at home in one step, such as arm guards from two newspapers and a roll of duct tape. They stop half of all bites and rarely survive one.
+- About three trips in ten have a small moment in them, and so do some evenings. Most are one line in the log. A few ask something, at most once in ten game hours, and most of those are only a matter of taste.
 - Secure a searched building with boards. Each one you hold gives something every morning and adds beds.
 - Everyone eats once a day at 18:00. A bite kills in 24 hours unless treated with medicine.
 
 ### Rules the simulation follows
 
-- Nothing is scripted. There are no timed hordes, no story events and no forced fights.
+- There are no timed hordes and no forced fights. Small moments never bring the dead, never cost more than the answer says, and sort themselves out after an hour if you ignore them.
 - The dead react to two things only: seeing someone, or a sound that reaches them. They walk to where the sound was, and give up when they hear nothing more. Walls muffle sound.
 - A quiet home is never attacked. A test runs 40 game days over 12 seeds and fails on any attack (`tests/sim.test.ts`).
 - The number of dead comes from the buildings on the map. A hamlet has one or two. A downtown with apartments, a school and a clinic has many.
@@ -74,7 +78,7 @@ The public map services allow about one request per second and often fail for a 
 
 ## Layout
 
-- `src/sim/`: the simulation. No DOM, runs under plain `node`. `town.ts` turns map data into a playable town, `world.ts` is the game, `interior.ts` is the room-by-room search.
+- `src/sim/`: the simulation. No DOM, runs under plain `node`. `town.ts` turns map data into a playable town, `world.ts` is the game, `interior.ts` is the room-by-room search, `items.ts` holds every item, recipe and where it is found, `moments.ts` holds the small moments.
 - `src/render/`: Canvas 2D drawing of the map and floor plans.
 - `src/ui/`: start screen, saving, DOM helpers. `src/main.ts` joins the parts.
 - `server/main.ts`: serves the built game and proxies map data and place search with a disk cache. No dependencies.

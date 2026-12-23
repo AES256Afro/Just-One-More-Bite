@@ -6,8 +6,10 @@ import { MapView } from './render/map.ts';
 import { PlanView } from './render/plan.ts';
 import { Inside, NOISE_MAX, steps } from './sim/interior.ts';
 import type { MapData } from './sim/mapdata.ts';
-import { buildTown, KINDS, units, type Stock, type Town } from './sim/town.ts';
-import { BAG, boardsFor, clock, day, describe, DUSK, Game, isNight, PACE, type Job, type Pace, type Person } from './sim/world.ts';
+import { count, describe, effect, FINDS, GEAR, isGear, ITEMS, MATERIALS, nameOf, pour, RECIPES, SLOTS, stock, units, worn, type GearId, type Slot, type Stock } from './sim/items.ts';
+import { keepName, MOMENTS } from './sim/moments.ts';
+import { buildTown, KINDS, type Kind, type Town } from './sim/town.ts';
+import { boardsFor, clock, day, DUSK, Game, isNight, PACE, upgrade, type Job, type Pace, type Person, type Trip } from './sim/world.ts';
 import { $, btn, esc, onAct, setHtml } from './ui/dom.ts';
 import { Start } from './ui/start.ts';
 import { readSave, writeSave } from './ui/store.ts';
@@ -20,6 +22,10 @@ let choosing: Town | null = null, preview = false;
 let pick: number | null = null, speed = 0, lastSpeed = 3, dirty = true, saveFailed = false;
 let team = new Set<number>(), pace: Pace = 'sneak', why = '', list = false, open = true;
 let who = -1, run = false;
+/** What the side panel shows when no building is picked. */
+let tab: 'home' | 'gear' | 'person' = 'home', man = -1, slot: Slot | null = null;
+/** The question the game has already stopped for, and the speed to go back to after the answer. */
+let asked = '', resumeAt = 0;
 
 const narrow = (): boolean => window.innerWidth <= 760;
 const redraw = (): void => { dirty = true; };
@@ -35,8 +41,8 @@ function save(): void { if (game && map) saveFailed = !writeSave({ map, world: g
 function resume(): boolean {
   const s = readSave();
   if (!s) return false;
-  try { map = s.map; const t = buildTown(s.map); game = new Game(t, s.world); view.show(t); } catch { game = null; return false; }
-  choosing = null; preview = false; pick = null; start.close();
+  try { map = s.map; const t = buildTown(s.map); game = new Game(t, upgrade(t, s.world)); view.show(t); } catch { game = null; return false; }
+  choosing = null; preview = false; pick = null; tab = 'home'; asked = ''; resumeAt = 0; start.close();
   $('hud').hidden = false;
   layout();
   view.focus(game.town.buildings[game.w.home].c, narrow() ? 2.2 : 3);
@@ -57,14 +63,14 @@ function newGame(): void {
 function settle(id: number): void {
   if (!choosing) return;
   game = Game.start(choosing, id, Math.floor(Math.random() * 2 ** 31));
-  choosing = null; pick = null; why = '';
+  choosing = null; pick = null; why = ''; tab = 'home'; asked = ''; resumeAt = 0;
   layout(); view.focus(game.town.buildings[id].c, narrow() ? 2.2 : 3);
   setSpeed(1); save(); draw();
 }
 
 function setSpeed(n: number): void { if (n > 0) lastSpeed = n; speed = game?.w.ended ? 0 : n; redraw(); }
 function select(id: number | null): void {
-  pick = id; why = ''; open = true;
+  pick = id; why = ''; open = true; tab = 'home'; slot = null;
   if (game && id !== null) {
     const fit = game.atHome().filter((p) => p.hp > 40 && p.bite === null).sort((a, b) => b.hp - a.hp);
     team = new Set([...team].filter((i) => fit.some((p) => p.id === i)));
@@ -78,28 +84,33 @@ function select(id: number | null): void {
 
 // ---- panels
 const cap = (s: string): string => s[0].toUpperCase() + s.slice(1);
-const bag = (s: Stock): string => describe(s) || 'nothing';
+const bag = (s: Partial<Stock>): string => describe(s) || 'nothing';
+const wheel = (done: number, big = false): string => `<i class="wheel${big ? ' big' : ''}" style="--p:${Math.round(done * 100)}%" role="img" aria-label="${Math.round(done * 100)}% done"></i>`;
+const names = (ids: number[]): string => esc(ids.map((i) => game!.person(i)!.name).join(' and '));
+const doing = (g: Game, t: Trip): string => t.fighting ? 'fighting' : t.phase === 'back' ? 'coming home' : t.phase === 'out' ? 'on the way there' : t.job === 'rooms' ? 'waiting for you at the door' : g.w.ask?.trip === t.id ? 'waiting for an answer' : t.job === 'secure' ? 'securing it' : 'searching';
+const kit = (p: Person): string => (Object.keys(SLOTS) as Slot[]).flatMap((s) => p.gear[s] ? [worn(p.gear[s])] : []).join(', ');
 
 function bar(): string {
   if (!game) return `<div><b>Pick a building to live in</b></div>${btn('menu', 'Back')}`;
   const w = game.w, eat = w.people.length, m = w.t % 1440, left = isNight(w.t) ? (m < 360 ? 360 - m : 1800 - m) : DUSK - m;
   const cell = (l: string, v: string | number, low = false): string => `<div${low ? ' class="low"' : ''}>${l}<b>${v}</b></div>`;
   return cell('Day', day(w.t)) + cell(narrow() ? (isNight(w.t) ? 'Night' : 'Day time') : isNight(w.t) ? `Light in ${Math.ceil(left / 60)} h` : `Dark in ${Math.ceil(left / 60)} h`, clock(w.t))
-    + cell('Food', w.stock.food, w.stock.food < eat * 2) + cell(narrow() ? 'Meds' : 'Medicine', w.stock.medicine, w.stock.medicine === 0) + cell('Boards', w.stock.boards) + cell(narrow() ? 'Arms' : 'Weapons', w.stock.weapons)
-    + btn('menu', 'New', { label: 'New game' });
+    + cell('Food', w.stock.food, w.stock.food < eat * 2) + cell(narrow() ? 'Meds' : 'Medicine', w.stock.medicine, w.stock.medicine === 0) + cell('Boards', w.stock.boards)
+    + btn('gear', 'Gear', { on: tab !== 'home' && pick === null }) + btn('menu', 'New', { label: 'New game' });
 }
 
 const personRow = (p: Person): string => {
   const t = p.trip !== null ? game!.trip(p.trip) : undefined;
   const state = p.bite !== null ? `<span class="bad">Bitten, ${Math.ceil(p.bite / 60)} h left</span>` : t ? (t.phase === 'back' ? 'Coming home' : t.phase === 'out' ? 'On the way out' : 'Working') : p.hp < 60 ? 'Hurt, resting' : 'Home';
   const need = p.bite !== null || p.hp < 90;
-  return `<div class="person"><span><b>${esc(p.name)}</b> <small>${state}</small></span>${need && !t ? btn(`heal:${p.id}`, 'Give medicine', { off: game!.w.stock.medicine < 1, go: p.bite !== null }) : '<span></span>'}<div class="meter${p.hp < 40 ? ' low' : ''}" role="img" aria-label="Health ${Math.round(p.hp)} of 100"><i style="width:${Math.max(0, p.hp)}%"></i></div></div>`;
+  return `<div class="person"><span>${btn(`man:${p.id}`, esc(p.name), { cls: 'link' })} <small>${state}</small></span>${need && !t ? btn(`heal:${p.id}`, 'Give medicine', { off: game!.w.stock.medicine < 1, go: p.bite !== null }) : '<span></span>'}<div class="meter${p.hp < 40 ? ' low' : ''}" role="img" aria-label="Health ${Math.round(p.hp)} of 100"><i style="width:${Math.max(0, p.hp)}%"></i></div><small>${esc(cap(kit(p) || 'nothing but their hands'))}</small></div>`;
 };
 
 function homePanel(g: Game): string {
   const w = g.w, s = w.sites[w.home], n = g.besieging(w.home), no = g.reinforceCost(w.home), d = g.daily();
   if (w.ended) return `<h1>Everyone is gone</h1><p>You lasted ${day(w.t)} ${day(w.t) === 1 ? 'day' : 'days'} in ${esc(g.town.name)}.</p>${btn('menu', 'New game', { go: true })}`;
-  const out = w.trips.map((t) => `<div class="between"><span>${esc(t.people.map((i) => g.person(i)!.name).join(' and '))}: ${t.phase === 'back' ? 'coming home' : `${t.phase === 'out' ? 'going to' : 'at'} the ${esc(g.label(t.to))}`}</span>${btn(`see:${t.to}`, 'Show')}</div>`).join('');
+  const out = w.trips.map((t) => { const { done, left } = g.progress(t); return `<div class="trip">${wheel(done)}<span><b>${names(t.people)}</b><br>${cap(esc(g.label(t.to)))}: ${doing(g, t)}, ${Math.ceil(left)} min left</span>${btn(`see:${t.to}`, 'Show')}</div>`; }).join('');
+  const keeps = w.story.keeps.map((k) => keepName(k, w.story.cat));
   return `<div class="between"><h2>Home: ${esc(g.label(w.home))}</h2></div>
 <div class="between"><span>Walls</span><b class="${s.wall < 40 ? 'bad' : ''}">${Math.round(s.wall)}</b></div>
 ${n ? `<p class="bad">${n} at the walls. Stay quiet and they lose interest in about an hour, or fight them from the windows, which is loud.</p>` : ''}
@@ -107,8 +118,48 @@ ${n ? `<p class="bad">${n} at the walls. Stay quiet and they lose interest in ab
 ${btn('wall', 'Strengthen walls, 2 boards', { off: !!no })}${no ? `<span class="why">${no}</span>` : '<span class="why">Hammering can be heard a short way off.</span>'}
 ${out}
 <div><h3>People, ${w.people.length} of ${g.beds()} beds</h3>${w.people.map(personRow).join('')}</div>
+${keeps.length ? `<p>Around the place: ${esc(keeps.join(', '))}.</p>` : ''}
 <p class="why">Everyone eats once a day at 18:00. Your buildings give ${bag(d)} each morning.</p>
 ${btn('list', list ? 'Hide places' : 'Places nearby', { on: list })}${list ? places(g.town, g) : ''}${saveFailed ? '<p class="bad">This browser will not store your game. It will be lost when you close the page.</p>' : ''}`;
+}
+
+function askPanel(g: Game): string {
+  const a = g.w.ask!, s = g.scene(a), m = MOMENTS.find((x) => x.id === a.id);
+  if (!s || !m?.pick) return '';
+  return `<h2>${esc(cap(a.trip === null ? 'At home' : g.label(a.site)))}</h2><p>${esc(m.text(s))}</p>
+<div class="stack">${m.pick.map((o, i) => btn(`say:${i}`, `${esc(o.label)}${o.hint ? `<small>${esc(o.hint)}</small>` : ''}`, { cls: 'say' })).join('')}</div>
+<p class="why">If you let time run, they sort it out themselves.</p>`;
+}
+
+function gearPanel(g: Game): string {
+  const s = g.w.stock, spare = ITEMS.filter(isGear).filter((i) => count(s, i));
+  return `<div class="between"><h2>Gear</h2>${btn('close', 'Close')}</div>
+<p>People put on what is there by themselves, and whoever goes out gets the best of it. Tap a name to choose for them.</p>
+<div class="stack">${g.w.people.map((p) => btn(`man:${p.id}`, `${esc(p.name)}<small>${esc(cap(kit(p) || 'nothing but their hands'))}</small>`, { cls: 'say' })).join('')}</div>
+<h3>Make something</h3><p>You have ${bag({ boards: s.boards, ...Object.fromEntries(MATERIALS.map((i) => [i, count(s, i)])) })}.</p>
+${RECIPES.map((r) => { const no = g.canMake(r.make); return `<div class="make"><span><b>${cap(worn(r.make))}</b><br>${effect(r.make)}.<br>Needs ${describe(r.needs)}.</span>${btn(`make:${r.make}`, 'Make', { off: !!no, label: `Make ${worn(r.make)}` })}</div>`; }).join('')}
+${why ? `<p class="why">${esc(why)}</p>` : ''}
+<h3>Not in use</h3>${spare.length ? spare.map((i) => `<p><b>${s[i]} ${nameOf(i, s[i])}</b><br>${effect(i)}.</p>`).join('') : '<p>Nothing. It is all on somebody.</p>'}`;
+}
+
+function personPanel(g: Game, p: Person): string {
+  const away = p.trip !== null;
+  const row = (s: Slot): string => {
+    const now = p.gear[s], mine = p.fixed.includes(s), l = slot === s && !away ? g.choices(p.id, s) : null;
+    return `<div class="slot"><div class="between"><span>${SLOTS[s]}<br><b>${now ? cap(worn(now)) : 'Nothing'}</b>${now ? `<br><small>${effect(now)}.</small>` : ''}${mine ? '<br><small>Your choice.</small>' : ''}</span>${away ? '' : btn(`slot:${s}`, l ? 'Done' : 'Change', { label: `${l ? 'Done with' : 'Change'} ${SLOTS[s].toLowerCase()}` })}</div>
+${l ? `<div class="stack">${btn('wear:auto', 'Let them choose', { on: !mine })}${btn('wear:none', 'Nothing', { on: mine && !now })}${l.map((c) => btn(`wear:${c.item}`, `${cap(worn(c.item))}${c.free ? '' : `, from ${esc(c.on[0])}`}<small>${effect(c.item)}</small>`, { cls: 'say', on: mine && now === c.item })).join('')}</div>` : ''}</div>`;
+  };
+  return `<div class="between"><h2>${esc(p.name)}</h2>${btn('gear', 'Back')}</div>
+<p>Health ${Math.round(p.hp)} of 100. Carries up to ${g.room(p)} things.${away ? ` Away: ${bag(p.bag)} in the bag.` : ''}</p>
+${why ? `<p class="why">${esc(why)}</p>` : ''}${(Object.keys(SLOTS) as Slot[]).map(row).join('')}`;
+}
+
+/** What a kind of place is likely to hold: the plain goods by weight, then what else turns up there most often. */
+function likely(kind: Kind): string {
+  const most = KINDS[kind].loot[1], weight = { medicine: 3, food: 1, boards: 1 };
+  const plain = (['medicine', 'food', 'boards'] as const).filter((i) => most[i] > 0).sort((x, y) => most[y] * weight[y] - most[x] * weight[x]).slice(0, 2);
+  const more = FINDS[kind].filter(([, c]) => c >= 0.3).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([i]) => nameOf(i, 2).replace(/^(pairs|rolls|pieces) of /, ''));
+  return [...plain, ...more].join(', ') || 'little';
 }
 
 function places(t: Town, g: Game | null): string {
@@ -120,51 +171,51 @@ function places(t: Town, g: Game | null): string {
 
 function buildingPanel(g: Game, id: number): string {
   const b = g.town.buildings[id], s = g.w.sites[id], k = KINDS[b.kind], trip = g.w.trips.find((t) => t.to === id);
-  const gives = describe({ food: 0, medicine: 0, boards: 0, weapons: 0, ...k.gives });
+  const gives = describe(k.gives);
   const head = `<div class="between"><h2>${k.label}</h2>${btn('close', 'Close')}</div><p>${esc(b.street || 'No street name')}${b.guessed ? '. Guessed by the game.' : ''}</p>`;
   if (trip) {
-    const names = esc(trip.people.map((i) => g.person(i)!.name).join(' and '));
-    return `${head}<p><b>${names}</b> ${trip.phase === 'out' ? 'on the way' : trip.phase === 'back' ? 'coming home' : `working, ${Math.max(0, Math.ceil(trip.left))} min left`}.${trip.fighting ? ' <span class="bad">Fighting.</span>' : ''}</p>
-<p>Carrying ${bag(trip.people.reduce((n, i) => { const q = g.person(i)!.bag; return { food: n.food + q.food, medicine: n.medicine + q.medicine, boards: n.boards + q.boards, weapons: n.weapons + q.weapons }; }, { food: 0, medicine: 0, boards: 0, weapons: 0 }))}.</p>
-${trip.phase !== 'work' ? paceRow(trip.pace, `tpace-${trip.id}`) : ''}${trip.phase !== 'back' ? btn(`recall:${trip.id}`, 'Call them home') : ''}`;
+    const { done, left } = g.progress(trip), load = stock();
+    for (const i of trip.people) pour(g.person(i)!.bag, load);
+    return `${head}<div class="trip">${wheel(done, true)}<span><b>${names(trip.people)}</b><br><span class="${trip.fighting ? 'bad' : ''}">${cap(doing(g, trip))}</span><br>Home in ${Math.ceil(left)} min</span></div>
+<p>Carrying ${bag(load)}.</p>
+${trip.phase !== 'work' ? paceRow(trip.pace, `tpace-${trip.id}`, g.hush(trip.people)) : ''}${trip.phase !== 'back' ? btn(`recall:${trip.id}`, 'Call them home') : ''}`;
   }
   if (s.mine) return `${head}<div class="facts"><div><span>Walls</span><b>${Math.round(s.wall)}</b></div><div><span>Gives each morning</span><b>${gives || 'Beds only'}</b></div></div>${id === g.w.home ? '' : btn('go:move', 'Make this home')}${tell(g, id, 'move')}`;
-  const min = g.minutesTo(id, pace), kind = k.loot[1], weight = { medicine: 3, weapons: 4, food: 1, boards: 1 };
-  const likely = (['medicine', 'weapons', 'food', 'boards'] as const).filter((i) => kind[i] > 0).sort((x, y) => kind[y] * weight[y] - kind[x] * weight[x]).slice(0, 2).join(', ');
-  const done = s.searched && s.dead === 0;
-  const people = g.atHome();
-  return `${head}<div class="facts"><div><span>${s.searched ? 'Left inside' : 'Likely inside'}</span><b>${s.searched ? bag(s.loot) : cap(likely || 'little')}</b></div><div><span>Dead inside</span><b class="${s.visited && s.dead ? 'bad' : ''}">${g.deadGuess(id)}</b></div>
+  const min = g.minutesTo(id, pace), done = s.searched && s.dead === 0, people = g.atHome(), ids = [...team].filter((i) => people.some((p) => p.id === i)), n = ids.length || 1;
+  const empty = done && units(s.loot) === 0, missed = units(s.hidden) > 0, secure = `Secure it, back in ${g.tripMinutes(id, 'secure', n, pace)} min`;
+  return `${head}<div class="facts"><div><span>${s.searched ? 'Left inside' : 'Likely inside'}</span><b>${s.searched ? cap(bag(s.loot)) : cap(likely(b.kind))}</b></div><div><span>Dead inside</span><b class="${s.visited && s.dead ? 'bad' : ''}">${g.deadGuess(id)}</b></div>
 <div><span>Walk each way</span><b>${min} min</b></div><div><span>To secure it</span><b>${boardsFor(b.area)} boards</b></div>
 <div><span>Gives each morning</span><b>${gives || 'Nothing'}</b></div><div><span>Beds</span><b>${k.beds}</b></div></div>
-<div><h3>Who goes</h3><div class="row">${people.map((p) => btn(`who:${p.id}`, `${esc(p.name)}${p.bite !== null ? ' (bitten)' : p.hp < 60 ? ' (hurt)' : ''}`, { on: team.has(p.id) })).join('') || 'Nobody is home.'}</div></div>
-${paceRow(pace, 'pace')}
-${done && units(s.loot) === 0 ? '' : btn('go:rooms', 'Search it room by room', { go: !done, off: !!g.canSend(id, 'rooms', [...team]) }) + btn('go:search', `Let them search alone, ${g.jobMinutes(id, 'search', team.size || 1)} min`, { off: !!g.canSend(id, 'search', [...team]) })}
-${btn('go:secure', 'Secure it', { go: done, off: !!g.canSend(id, 'secure', [...team]) })}${tell(g, id, 'secure')}`;
+<div><h3>Who goes</h3><div class="row">${people.map((p) => btn(`who:${p.id}`, `${esc(p.name)}${p.bite !== null ? ' (bitten)' : p.hp < 60 ? ' (hurt)' : ''}`, { on: team.has(p.id) })).join('') || 'Nobody is home.'}</div>${ids.length ? `<p class="why">${g.kitFor(ids).map((p) => `${esc(p.name)}: ${esc(kit(p) || 'bare hands')}.`).join(' ')}</p>` : ''}</div>
+${paceRow(pace, 'pace', g.hush(ids))}
+${done && !empty ? btn('go:secure', secure, { off: !!g.canSend(id, 'secure', ids) }) : ''}
+${done && !missed ? '' : `<div>${btn('go:rooms', done ? 'Look again yourself, room by room' : 'Go in yourself, room by room', { cls: 'link', off: !!g.canSend(id, 'rooms', ids) })}<br><span class="why">${done ? 'They missed something in there.' : 'You move them turn by turn. It takes longer and finds what they would miss, about a quarter of what is there.'}</span></div>`}
+<div class="foot">${tell(g, id, empty ? 'secure' : 'search')}${empty ? btn('go:secure', secure, { go: true, off: !!g.canSend(id, 'secure', ids) }) : btn('go:search', `${done ? 'Fetch the rest' : 'Search it'}, back in ${g.tripMinutes(id, 'search', n, pace)} min`, { go: true, off: !!g.canSend(id, 'search', ids) })}</div>`;
 }
 const tell = (g: Game, id: number, job: Job): string => { const t = why || g.canSend(id, job, job === 'move' ? g.atHome().map((p) => p.id) : [...team]); return t && !(job === 'move' && id === g.w.home) ? `<span class="why">${esc(t)}</span>` : ''; };
-const paceRow = (now: Pace, act: string): string => `<div><div class="row" role="group" aria-label="Pace">${(Object.keys(PACE) as Pace[]).map((p) => btn(`${act}:${p}`, PACE[p].label, { on: now === p })).join('')}</div><span class="why">The dead notice them from ${PACE[now].seen} m.</span></div>`;
+const paceRow = (now: Pace, act: string, hush: number): string => `<div><div class="row" role="group" aria-label="Pace">${(Object.keys(PACE) as Pace[]).map((p) => btn(`${act}:${p}`, PACE[p].label, { on: now === p })).join('')}</div><span class="why">The dead notice them from ${Math.round(PACE[now].seen * hush)} m.</span></div>`;
 
 function choosePanel(t: Town): string {
   const b = pick !== null ? t.buildings[pick] : null;
   if (!b) return `<h2>Choose your home</h2><p>Tap any building. Bigger ones have stronger walls. What it gives, it gives every morning.</p>${places(t, null)}`;
   const k = KINDS[b.kind];
   return `<div class="between"><h2>${k.label}</h2>${btn('close', 'Close')}</div><p>${esc(b.street || 'No street name')}</p>
-<div class="facts"><div><span>Gives each morning</span><b>${describe({ food: 0, medicine: 0, boards: 0, weapons: 0, ...k.gives }) || 'Nothing'}</b></div><div><span>Beds</span><b>${k.beds + 4}</b></div></div>${btn('settle', 'Live here', { go: true })}`;
+<div class="facts"><div><span>Gives each morning</span><b>${describe(k.gives) || 'Nothing'}</b></div><div><span>Beds</span><b>${k.beds + 4}</b></div></div>${btn('settle', 'Live here', { go: true })}`;
 }
 
 function turnsPanel(q: Inside): string {
   const g = q.g, r = q.room, f = q.who(who), p = f && g.person(who), out = q.canLeave();
-  const box = f && r.boxes.find((b) => q.beside(who, b.at) && !(b.open && units(b.loot) === 0)), z = f && r.dead.find((d) => q.beside(who, d.at));
-  const off = !f || f.ap < 1;
+  const box = f && r.boxes.find((b) => q.beside(who, b.at) && q.useful(who, b.at)), z = f && r.dead.find((d) => q.beside(who, d.at));
+  const off = !f || f.ap < 1, next = f && q.next(who);
   return `<div class="between"><h2>${KINDS[g.town.buildings[q.site].kind].label}</h2><span>${clock(g.w.t)}, turn ${r.turn}</span></div>
 <div class="row" role="group" aria-label="Who acts">${r.folk.map((x) => { const y = g.person(x.id)!; return btn(`fol:${x.id}`, `${esc(y.name)}, ${x.ap}`, { on: x.id === who }); }).join('')}</div>
-${p ? `<div class="meter${p.hp < 40 ? ' low' : ''}" role="img" aria-label="Health ${Math.round(p.hp)} of 100"><i style="width:${p.hp}%"></i></div><p>${p.bite !== null ? '<span class="bad">Bitten.</span> ' : ''}Bag ${units(p.bag)} of ${BAG}: ${bag(p.bag)}</p>` : ''}
+${p ? `<div class="meter${p.hp < 40 ? ' low' : ''}" role="img" aria-label="Health ${Math.round(p.hp)} of 100"><i style="width:${p.hp}%"></i></div><p>${p.bite !== null ? '<span class="bad">Bitten.</span> ' : ''}Bag ${units(p.bag)} of ${g.room(p)}: ${bag(p.bag)}</p><p class="why">${esc(cap(kit(p) || 'nothing but their hands'))}</p>` : ''}
 <p aria-live="polite"><b>${esc(why || r.say)}</b></p>
 <div><div class="between"><span>Noise</span><span>${r.noise} of ${NOISE_MAX}</span></div><div class="meter${r.noise >= 7 ? ' loud' : ''}"><i style="width:${r.noise * 10}%"></i></div></div>
 <div class="row" role="group" aria-label="How to move">${btn('gait:quiet', 'Quiet steps', { on: !run })}${btn('gait:run', 'Run, noise +2', { on: run })}</div>
-${z ? btn(`hit:${z.id}`, `Hit it, ${Math.round(((p!.armed ? 0.85 : 0.6) + (z.awake ? 0 : 0.15)) * 100)}% chance, noise +1`, { go: true, off }) : ''}
-${box ? btn(`box:${box.at}`, 'Search this, noise +1', { go: !z, off }) : btn('near', 'Go to the nearest shelf', { off })}
-<div class="row">${btn('wait', 'End turn', { go: off })}${btn('leave', 'Leave', { off: !!out })}</div>${out ? `<span class="why">${esc(out)}</span>` : ''}`;
+${z ? btn(`hit:${z.id}`, `Hit it, ${Math.round(q.odds(who, z.awake) * 100)}% chance, noise +${p!.gear.hand && GEAR[p!.gear.hand].loud ? 6 : 1}`, { go: true, off }) : ''}
+${box ? btn(`box:${box.at}`, 'Search this, noise +1', { go: !z, off }) : next ? btn('near', next.box ? 'Go to the nearest shelf' : 'Go to the next door', { off }) : ''}
+<div class="foot">${out ? `<span class="why">${esc(out)}</span>` : ''}<div class="row">${btn('wait', 'End turn', { go: off })}${btn('leave', 'Leave', { off: !!out })}</div></div>`;
 }
 
 function draw(): void {
@@ -178,7 +229,8 @@ function draw(): void {
   }
   if ($('hud').hidden) return;
   setHtml($('bar'), bar());
-  const body = g ? (pick !== null && !g.w.ended ? buildingPanel(g, pick) : homePanel(g)) : choosing ? choosePanel(choosing) : '';
+  const p = g && tab === 'person' ? g.person(man) : undefined;
+  const body = g ? (g.w.ask && !g.w.ended ? askPanel(g) : pick !== null && !g.w.ended ? buildingPanel(g, pick) : g.w.ended || tab === 'home' ? homePanel(g) : p ? personPanel(g, p) : gearPanel(g)) : choosing ? choosePanel(choosing) : '';
   const fold = narrow() ? btn('fold', open ? 'Hide' : pick !== null ? 'Show orders' : 'Show home', { cls: 'link' }) : '';
   setHtml($('panel'), open || !narrow() ? fold + body : fold);
   setHtml($('notes'), g ? g.w.notes.slice(narrow() ? -1 : -4).map((n) => `<button data-act="note:${n.site ?? ''}" class="${n.bad ? 'bad' : ''}">${clock(n.t)} ${esc(n.text)}</button>`).join('') : '');
@@ -208,6 +260,12 @@ function act(a: string, b: string): void {
   if (!g) return;
   if (a === 'note' && b) { view.focus(g.town.buildings[Number(b)].c); return select(Number(b) === g.w.home ? null : Number(b)); }
   if (a === 'speed') setSpeed(Number(b));
+  if (a === 'say') { g.answer(Number(b)); if (resumeAt && !speed) setSpeed(resumeAt); resumeAt = 0; }
+  if (a === 'gear') { tab = tab === 'gear' && pick === null ? 'home' : 'gear'; pick = null; slot = null; open = true; }
+  if (a === 'man') { tab = 'person'; man = Number(b); pick = null; slot = null; open = true; }
+  if (a === 'slot') slot = slot === b ? null : b as Slot;
+  if (a === 'wear' && slot) { why = g.wear(man, slot, b as GearId | 'none' | 'auto') ?? ''; if (!why) slot = null; }
+  if (a === 'make') why = g.make(b as GearId) ?? '';
   if (a === 'heal') why = g.heal(Number(b)) ?? '';
   if (a === 'wall') why = g.reinforce(g.w.home) ?? '';
   if (a === 'stance') g.w.stance = b === 'fight' ? 'fight' : 'quiet';
@@ -235,7 +293,7 @@ function indoors(f: (q: Inside) => string | null | void): void {
 /** Walks as close as this turn allows to a tile next to the target, then uses it if there is a move left. */
 function approach(q: Inside, at: number, use: () => string | null): string | null {
   if (q.beside(who, at)) return use();
-  const o = q.options(who, run), r = q.room, side = steps(r, at).filter((i) => o.has(i));
+  const o = q.options(who, run), r = q.room, ends = q.ends(who, run), side = steps(r, at).filter((i) => ends.includes(i));
   if (!side.length) return 'Too far for this move. Tap a blue tile to get closer.';
   const len = (i: number): number => { let n = 0; for (let j = i; o.get(j)! >= 0; j = o.get(j)!) n++; return n; };
   const no = q.move(who, side.sort((x, y) => len(x) - len(y))[0], run);
@@ -249,14 +307,7 @@ onAct($('turns'), (a, b) => {
     if (a === 'box') return q.search(who, Number(b));
     if (a === 'wait') { q.endTurn(); return null; }
     if (a === 'leave') return q.leave();
-    if (a === 'near') {
-      const r = q.room, f = q.who(who)!, o = q.options(who, run);
-      const gap = (i: number, j: number): number => Math.abs((i % r.w) - (j % r.w)) + Math.abs(Math.floor(i / r.w) - Math.floor(j / r.w));
-      const boxes = r.boxes.filter((x) => !x.open && steps(r, x.at).some((i) => r.zone[i] >= 0 && r.seen[r.zone[i]])).sort((x, y) => gap(x.at, f.at) - gap(y.at, f.at));
-      if (!boxes.length) return 'Every shelf you can see is open. Try a door.';
-      const best = [...o.keys()].filter((i) => i !== f.at).sort((x, y) => gap(x, boxes[0].at) - gap(y, boxes[0].at))[0];
-      return best === undefined ? 'There is no way past.' : q.move(who, best, run);
-    }
+    if (a === 'near') return q.go(who, run);
     return null;
   });
 });
@@ -327,6 +378,8 @@ function frame(now: number): void {
     const from = last ? g.w.notes.lastIndexOf(last) + 1 : 0;
     // Stop for bad news, so nobody is lost while you look away.
     if (g.w.notes.slice(from).some((n) => n.bad)) { setSpeed(0); save(); draw(); }
+    const ask = g.w.ask && `${g.w.ask.id}:${g.w.ask.until}`;
+    if (ask && ask !== asked) { asked = ask; resumeAt = speed; setSpeed(0); open = true; view.focus(g.town.buildings[g.w.ask!.site].c); save(); draw(); }
     if (g.w.inside) { who = -1; run = false; why = ''; save(); draw(); }
     dirty = true;
     if (now - panelAt > 250) { panelAt = now; draw(); }
@@ -337,7 +390,7 @@ function frame(now: number): void {
     view.resize();
     if (g?.w.inside) {
       const q = new Inside(g);
-      plan.draw(q.room, q.room.folk.map((f) => g.person(f.id)!), who, new Set([...q.options(who, run).keys()].filter((i) => i !== q.who(who)?.at)), `Noise ${q.room.noise} of ${NOISE_MAX}`);
+      plan.draw(q.room, q.room.folk.map((f) => g.person(f.id)!), who, new Set(q.ends(who, run)), `Noise ${q.room.noise} of ${NOISE_MAX}`);
     } else view.draw(g, pick, preview);
   }
   requestAnimationFrame(frame);

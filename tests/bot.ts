@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { buildTown, KINDS, units, type Town } from '../src/sim/town.ts';
+import { units } from '../src/sim/items.ts';
+import { buildTown, KINDS, type Town } from '../src/sim/town.ts';
 import type { MapData } from '../src/sim/mapdata.ts';
 import { boardsFor, day, Game, isNight, type Pace, type Stance } from '../src/sim/world.ts';
 
@@ -37,6 +38,8 @@ export function play(t: Town, seed: number, days: number, s: Style): { g: Game; 
       const go = claim ?? near.find((b) => w.sites[b.id].dead < 5 && (!w.sites[b.id].searched || units(w.sites[b.id].loot) > 1) && !g.canSend(b.id, 'search', team));
       if (go) g.send(go.id, claim ? 'secure' : 'search', team, s.pace);
     }
+    if (w.ask) g.answer(s.stance === 'fight' ? 0 : -1);
+    if (s.stance === 'quiet') for (const m of ['paperguards', 'quilt'] as const) if (!g.canMake(m)) g.make(m);
     const were = w.people.map((p) => p.id);
     g.tick(5);
     lost += were.filter((i) => !g.person(i)).length;

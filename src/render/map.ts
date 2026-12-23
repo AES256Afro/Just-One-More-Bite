@@ -163,7 +163,10 @@ export class MapView {
         const [a, b] = at([trip.x, trip.y]);
         g.beginPath(); g.arc(a, b, 11, 0, 7); g.fillStyle = trip.fighting ? RED : BLUE; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 2; g.stroke();
         g.fillStyle = '#fff'; g.font = '900 13px Overpass, sans-serif'; g.fillText(String(trip.people.length), a, b + 1);
-        if (trip.phase === 'work' && trip.total > 0 && !game.w.inside) { g.beginPath(); g.arc(a, b, 15, -Math.PI / 2, -Math.PI / 2 + (1 - trip.left / trip.total) * Math.PI * 2); g.strokeStyle = YELLOW; g.lineWidth = 4; g.stroke(); }
+        // The wheel covers the whole trip, door to door.
+        g.lineWidth = 7; g.strokeStyle = INK; g.beginPath(); g.arc(a, b, 16, 0, 7); g.stroke();
+        g.lineWidth = 4; g.strokeStyle = '#F7F7F0'; g.beginPath(); g.arc(a, b, 16, 0, 7); g.stroke();
+        g.strokeStyle = YELLOW; g.beginPath(); g.arc(a, b, 16, -Math.PI / 2, -Math.PI / 2 + game.progress(trip).done * Math.PI * 2); g.stroke();
       }
       const home = t.buildings[game.w.home], n = game.besieging(home.id);
       tag(below(home), n ? `Home: ${n} outside` : 'Home', n ? RED : BLUE, '#fff');
@@ -175,6 +178,6 @@ export class MapView {
   /** You see the street near your own buildings and around people who are out. */
   visible(game: Game, x: number, y: number): boolean {
     const t = this.town!;
-    return game.w.trips.some((k) => dist([k.x, k.y], [x, y]) < 85) || game.w.sites.some((k, i) => k.mine && dist(t.buildings[i].c, [x, y]) < (i === game.w.home ? 110 : 55));
+    return game.w.trips.some((k) => dist([k.x, k.y], [x, y]) < game.sight(k)) || game.w.sites.some((k, i) => k.mine && dist(t.buildings[i].c, [x, y]) < (i === game.w.home ? 110 : 55));
   }
 }

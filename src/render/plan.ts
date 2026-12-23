@@ -1,5 +1,5 @@
 import { BOX, DOOR, EXIT, WALL, type Room } from '../sim/interior.ts';
-import { units } from '../sim/town.ts';
+import { units } from '../sim/items.ts';
 
 export class PlanView {
   private c: HTMLCanvasElement;

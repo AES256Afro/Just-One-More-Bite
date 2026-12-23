@@ -1,5 +1,6 @@
 import { int, pick, rnd, type Rng } from './geo.ts';
-import { ITEMS, stock, units, type Building, type Stock } from './town.ts';
+import { count, describe, GEAR, ITEMS, put, stock, units, type Stock } from './items.ts';
+import type { Building } from './town.ts';
 import type { Game, Person, Site } from './world.ts';
 
 export const FLOOR = 0, WALL = 1, DOOR = 2, BOX = 3, EXIT = 4;
@@ -88,9 +89,9 @@ export function makeRoom(s: Rng, b: Building, site: Site, people: Person[]): Roo
   const entry = r.zone[r.exit - w];
   r.seen[entry] = true;
 
-  const count = clamp(units(site.loot) / 2.2, 4, 11);
+  const wanted = clamp((units(site.loot) + units(site.hidden)) / 2.2, 4, 11);
   const floor = (): number[] => r.tile.map((t, i) => (t === FLOOR ? i : -1)).filter((i) => i >= 0);
-  for (let k = 0; k < 160 && r.boxes.length < count; k++) {
+  for (let k = 0; k < 160 && r.boxes.length < wanted; k++) {
     const i = pick(s, floor());
     if (i === r.exit - w || steps(r, i).some(gate)) continue;
     r.tile[i] = BOX;
@@ -98,7 +99,7 @@ export function makeRoom(s: Rng, b: Building, site: Site, people: Person[]): Roo
     if (!usable(i) || r.boxes.some((b) => !usable(b.at)) || reach(r, r.exit, new Set()).size < r.tile.filter(open).length) { r.tile[i] = FLOOR; continue; }
     r.boxes.push({ at: i, loot: stock(), open: false });
   }
-  for (const it of ITEMS) for (let n = 0; n < site.loot[it]; n++) pick(s, r.boxes).loot[it]++;
+  for (const it of ITEMS) for (let n = count(site.loot, it) + count(site.hidden, it); n > 0; n--) put(pick(s, r.boxes).loot, it);
 
   const start = [...reach(r, r.exit, new Set()).keys()].filter((i) => r.tile[i] === FLOOR && r.zone[i] === entry);
   people.forEach((p, i) => r.folk.push({ id: p.id, at: start[Math.min(i, start.length - 1)], ap: 2 }));
@@ -123,17 +124,41 @@ export class Inside {
     return new Set([...this.room.folk.filter((f) => f.id !== except).map((f) => f.at), ...this.room.dead.map((d) => d.at)]);
   }
   who(id: number) { return this.room.folk.find((f) => f.id === id); }
+  /** Everywhere this move reaches. People let each other past, so it includes tiles where one of them stands. */
   options(id: number, run: boolean): Map<number, number> {
     const f = this.who(id);
-    return f && f.ap > 0 ? reach(this.room, f.at, this.blocked(id), run ? RUN : SNEAK) : new Map();
+    return f && f.ap > 0 ? reach(this.room, f.at, new Set(this.room.dead.map((d) => d.at)), run ? RUN : SNEAK) : new Map();
   }
+  /** The tiles this move can end on. */
+  ends(id: number, run: boolean): number[] { return [...this.options(id, run).keys()].filter((i) => !this.room.folk.some((f) => f.at === i)); }
   beside(id: number, i: number): boolean { const f = this.who(id); return !!f && steps(this.room, f.at).includes(i); }
+
+  /** The shut shelf in sight with the shortest walk, or failing that the nearest door to a room nobody has seen, and the way there. */
+  next(id: number): { box: boolean; way: number[] } | null {
+    const r = this.room, f = this.who(id);
+    if (!f) return null;
+    const o = reach(r, f.at, new Set()), lit = (i: number): boolean => r.zone[i] >= 0 && r.seen[r.zone[i]], dark = (i: number): boolean => r.zone[i] >= 0 && !r.seen[r.zone[i]];
+    const nearest = (to: number[]): number[] | undefined => to.filter((i) => o.has(i) && !r.folk.some((x) => x !== f && x.at === i)).map((i) => trail(o, i)).sort((a, b) => a.length - b.length)[0];
+    const box = nearest(r.boxes.filter((b) => !b.open).flatMap((b) => steps(r, b.at).filter(lit)));
+    if (box) return { box: true, way: box };
+    const door = nearest(r.tile.flatMap((t, i) => (t === DOOR && steps(r, i).some(lit) && steps(r, i).some(dark) ? [i] : [])));
+    return door ? { box: false, way: door } : null;
+  }
+
+  /** Walks toward the next shelf or door, as far as one move goes. */
+  go(id: number, run: boolean): string | null {
+    const to = this.next(id), ends = this.ends(id, run);
+    if (!to) return 'There is nothing left to open.';
+    const at = to.way.findLast((i) => ends.includes(i));
+    return at === undefined ? 'There is no way past.' : this.move(id, at, run);
+  }
 
   move(id: number, to: number, run: boolean): string | null {
     const f = this.who(id), r = this.room;
     if (!f || f.ap < 1) return 'No moves left this turn.';
     const o = this.options(id, run);
-    if (to === f.at || !o.has(to)) return run ? 'Too far, even running.' : 'Too far for quiet steps. Try running.';
+    if (r.folk.some((x) => x.at === to)) return 'Someone is standing there.';
+    if (!o.has(to)) return run ? 'Too far, even running.' : 'Too far for quiet steps. Try running.';
     for (const i of trail(o, to)) this.see(i);
     f.at = to; f.ap--;
     if (run) this.loud(2);
@@ -146,17 +171,24 @@ export class Inside {
     for (const j of [i, ...steps(r, i)]) if (r.zone[j] >= 0 && (r.tile[i] === DOOR || j === i)) r.seen[r.zone[j]] = true;
   }
 
+  /** Whether there is a point in this person using a shelf: it is still shut, or holds something they have room for or would put on. */
+  useful(id: number, at: number): boolean {
+    const b = this.room.boxes.find((x) => x.at === at), p = this.g.person(id);
+    return !!b && !!p && (!b.open || (units(b.loot) > 0 && (units(p.bag) < this.g.room(p) || ITEMS.some((i) => count(b.loot, i) > 0 && this.g.wants(p, i)))));
+  }
+
   search(id: number, at: number): string | null {
     const f = this.who(id), r = this.room, b = r.boxes.find((x) => x.at === at), p = this.g.person(id);
     if (!f || !b || !p) return 'Nothing there.';
     if (!this.beside(id, at)) return 'Stand next to it first.';
     if (f.ap < 1) return 'No moves left this turn.';
     if (b.open && units(b.loot) === 0) return 'It is empty.';
-    if (units(p.bag) >= 6) return `${p.name}'s bag is full.`;
+    if (!this.useful(id, at)) return `${p.name}'s bag is full.`;
+    const here = ITEMS.filter((i) => count(b.loot, i)).sort((x, y) => this.g.wish(x) - this.g.wish(y));
     f.ap--; b.open = true;
     const got = stock();
-    for (const i of ['weapons', 'medicine', 'food', 'boards'] as const) while (b.loot[i] > 0 && units(p.bag) < 6) { b.loot[i]--; p.bag[i]++; got[i]++; }
-    r.say = units(got) ? `${p.name} took ${ITEMS.filter((i) => got[i]).map((i) => `${got[i]} ${i}`).join(', ')}.${units(b.loot) ? ' The bag is full.' : ''}` : 'Empty.';
+    for (const i of here) while (count(b.loot, i) && this.g.take(p, i, b.loot)) { put(b.loot, i, -1); put(got, i); }
+    r.say = units(got) ? `${p.name} took ${describe(got)}.${units(b.loot) ? ` Left: ${describe(b.loot)}.` : ''}` : units(b.loot) ? `Left, for want of space: ${describe(b.loot)}.` : 'Empty.';
     this.loud(1);
     this.wake();
     return null;
@@ -169,13 +201,15 @@ export class Inside {
     if (f.ap < 1) return 'No moves left this turn.';
     f.ap--;
     // Catching one that has not noticed you is nearly sure, which is what makes sneaking pay.
-    const odds = (p.armed ? 0.85 : 0.6) + (d.awake ? 0 : 0.15);
-    if (rnd(this.g.w) < odds) { r.dead = r.dead.filter((x) => x !== d); this.g.w.killed++; r.say = `${p.name} put it down.`; }
+    const gun = p.gear.hand && GEAR[p.gear.hand].loud;
+    if (rnd(this.g.w) < this.odds(id, d.awake)) { r.dead = r.dead.filter((x) => x !== d); this.g.w.killed++; r.say = `${p.name} put it down.`; this.g.struck(p, this.g.town.buildings[this.site].c, this.site); }
     else { d.awake = true; r.say = `${p.name} missed.`; }
-    this.loud(1);
+    this.loud(gun ? 6 : 1);
     this.wake();
     return null;
   }
+
+  odds(id: number, awake: boolean): number { const p = this.g.person(id); return Math.min(0.99, 0.6 + 0.25 * (p ? this.g.fight(p) : 0) + (awake ? 0 : 0.15)); }
 
   private loud(n: number): void { this.room.noise = Math.min(NOISE_MAX, this.room.noise + n); }
 
